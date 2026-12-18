@@ -1,0 +1,9 @@
+services:
+  - type: web
+    name: bili2text
+    runtime: docker
+    plan: free
+    healthCheckPath: /api/config
+    envVars:
+      - key: SILICONFLOW_API_KEY
+        sync: false

@@ -1,0 +1,256 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0f1115">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>视频转文字</title>
+<link rel="manifest" href="/manifest.webmanifest">
+<style>
+  :root {
+    --bg: #0f1115;
+    --card: #1a1e26;
+    --line: #2b313c;
+    --text: #e8ebf0;
+    --muted: #98a2b3;
+    --accent: #4c8dff;
+    --danger: #ff6b6b;
+    --ok: #3ecf8e;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font: 16px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    padding: calc(env(safe-area-inset-top) + 20px) 18px calc(env(safe-area-inset-bottom) + 30px);
+    max-width: 720px; margin: 0 auto;
+  }
+  h1 { font-size: 20px; font-weight: 600; margin: 0 0 4px; }
+  .sub { color: var(--muted); font-size: 13px; margin: 0 0 20px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 16px; margin-bottom: 14px; }
+  label { display: block; font-size: 13px; color: var(--muted); margin-bottom: 6px; }
+  input[type=text], textarea, select {
+    width: 100%; background: #11151c; color: var(--text);
+    border: 1px solid var(--line); border-radius: 10px;
+    padding: 12px 14px; font-size: 16px; outline: none;
+  }
+  input[type=text]:focus, textarea:focus { border-color: var(--accent); }
+  .row { display: flex; gap: 10px; margin-top: 12px; flex-wrap: wrap; }
+  button {
+    border: 0; border-radius: 10px; padding: 13px 18px;
+    font-size: 16px; font-weight: 600; cursor: pointer;
+    background: var(--accent); color: #fff; flex: 1; min-width: 120px;
+  }
+  button:disabled { opacity: .45; cursor: not-allowed; }
+  button.ghost { background: #232936; color: var(--text); border: 1px solid var(--line); }
+  .tabs { display: flex; gap: 8px; margin: 14px 0 10px; }
+  .tabs button { flex: 0 0 auto; padding: 8px 14px; font-size: 14px; background: #232936; }
+  .tabs button.on { background: var(--accent); color: #fff; }
+  #result {
+    width: 100%; min-height: 240px; resize: vertical;
+    font: 14px/1.7 ui-monospace, SFMono-Regular, Menlo, monospace;
+  }
+  .status { font-size: 13px; color: var(--muted); margin: 10px 0 0; min-height: 20px; }
+  .status.err { color: var(--danger); }
+  .status.ok { color: var(--ok); }
+  .bar { height: 4px; background: #232936; border-radius: 4px; overflow: hidden; margin-top: 8px; display: none; }
+  .bar > i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .3s; }
+  .meta { font-size: 12px; color: var(--muted); margin-top: 8px; }
+  .note { font-size: 12px; color: var(--muted); margin-top: 8px; }
+  .hidden { display: none; }
+  details { font-size: 13px; color: var(--muted); }
+  summary { cursor: pointer; }
+</style>
+</head>
+<body>
+
+<h1>视频转文字</h1>
+<p class="sub">粘贴 B 站视频链接，提取可复制的文字。个人学习自用。</p>
+
+<div class="card">
+  <label for="url">视频链接（支持 b23.tv 短链、BV 号）</label>
+  <input type="text" id="url" placeholder="在这里粘贴链接" autocomplete="off" autocapitalize="off" spellcheck="false">
+  <div class="row">
+    <button id="go">开始转换</button>
+  </div>
+  <p class="status" id="status"></p>
+  <div class="bar" id="bar"><i id="barInner"></i></div>
+</div>
+
+<div class="card hidden" id="resultCard">
+  <label>结果</label>
+  <div class="tabs">
+    <button class="on" data-fmt="plain">纯文字</button>
+    <button data-fmt="timed">带时间</button>
+    <button data-fmt="srt">SRT</button>
+  </div>
+  <textarea id="result" readonly></textarea>
+  <div class="row">
+    <button id="copy">复制到剪贴板</button>
+    <button id="dl" class="ghost">下载文件</button>
+  </div>
+  <div class="meta" id="meta"></div>
+</div>
+
+<div class="card">
+  <details>
+    <summary>没有字幕、链接解不出来？上传音频文件</summary>
+    <p class="note">可以把自己录的音/视频传上来转文字，完全不碰 B 站接口。</p>
+    <label for="file" style="margin-top:10px">选择音频或视频文件</label>
+    <input type="file" id="file" accept="audio/*,video/*">
+    <div class="row">
+      <button id="up" class="ghost">上传并转写</button>
+    </div>
+  </details>
+</div>
+
+<div class="card">
+  <details>
+    <summary>iPhone 上怎么用得像 APP</summary>
+    <p class="note">Safari 打开本页 → 底部分享按钮 → 「添加到主屏幕」。之后桌面会有图标，点开全屏，跟 APP 一样。</p>
+  </details>
+</div>
+
+<script>
+(function () {
+  'use strict';
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.register('/sw.js').catch(function () {});
+  }
+
+  var $ = function (id) { return document.getElementById(id); };
+  var urlEl = $('url'), goBtn = $('go'), statusEl = $('status');
+  var bar = $('bar'), barInner = $('barInner');
+  var resultCard = $('resultCard'), resultEl = $('result'), metaEl = $('meta');
+  var token = sessionStorage.getItem('b2t_token') || '';
+  var taskId = null, timer = null, fmt = 'plain', resultData = null;
+
+  function setStatus(msg, kind) {
+    statusEl.textContent = msg;
+    statusEl.className = 'status' + (kind ? ' ' + kind : '');
+  }
+
+  function askToken() {
+    var t = prompt('请输入访问口令（留空则不需要）：', token);
+    if (t === null) return null;
+    token = t.trim();
+    sessionStorage.setItem('b2t_token', token);
+    return token;
+  }
+
+  function startTask(endpoint, body, isForm) {
+    if (!token) { var t = askToken(); if (t === null) return; }
+    clearInterval(timer);
+    resultCard.classList.add('hidden');
+    bar.style.display = 'block';
+    barInner.style.width = '0%';
+    goBtn.disabled = true;
+    setStatus('提交中…');
+
+    var opts = { method: 'POST', body: body };
+    if (!isForm) { opts.headers = { 'Content-Type': 'application/json' }; }
+    if (isForm) { body.append('token', token); }
+    else { body.token = token; }
+
+    fetch(endpoint, opts)
+      .then(function (r) { return r.json().then(function (j) { if (!r.ok) throw new Error(j.detail || '请求失败'); return j; }); })
+      .then(function (j) {
+        taskId = j.task_id;
+        resultData = null;
+        setStatus('已排队…');
+        timer = setInterval(poll, 1200);
+        poll();
+      })
+      .catch(function (e) { finishError(e.message); });
+  }
+
+  function poll() {
+    if (!taskId) return;
+    fetch('/api/task/' + taskId)
+      .then(function (r) { return r.json().then(function (j) { if (!r.ok) throw new Error(j.detail || '查询失败'); return j; }); })
+      .then(function (j) {
+        barInner.style.width = (j.progress || 0) + '%';
+        setStatus(j.message || '处理中…');
+        if (j.status === 'done') { clearInterval(timer); loadResult(); }
+        else if (j.status === 'error') { clearInterval(timer); finishError(j.message || '转换失败'); }
+      })
+      .catch(function (e) { clearInterval(timer); finishError(e.message); });
+  }
+
+  function loadResult() {
+    fetch('/api/result/' + taskId + '?format=' + fmt)
+      .then(function (r) { return r.json(); })
+      .then(function (j) {
+        resultEl.value = j.text || '';
+        metaEl.textContent = '来源：' + (j.source || '未知');
+        resultCard.classList.remove('hidden');
+        bar.style.display = 'none';
+        goBtn.disabled = false;
+        setStatus('完成', 'ok');
+      })
+      .catch(function (e) { finishError(e.message); });
+  }
+
+  function finishError(msg) {
+    clearInterval(timer);
+    bar.style.display = 'none';
+    goBtn.disabled = false;
+    setStatus(msg, 'err');
+  }
+
+  goBtn.addEventListener('click', function () {
+    var u = urlEl.value.trim();
+    if (!u) { setStatus('请先粘贴链接', 'err'); return; }
+    startTask('/api/transcribe', { url: u, page: 1 }, false);
+  });
+
+  urlEl.addEventListener('keydown', function (e) {
+    if (e.key === 'Enter') goBtn.click();
+  });
+
+  document.querySelectorAll('.tabs button').forEach(function (b) {
+    b.addEventListener('click', function () {
+      document.querySelectorAll('.tabs button').forEach(function (x) { x.classList.remove('on'); });
+      b.classList.add('on');
+      fmt = b.getAttribute('data-fmt');
+      if (taskId && !resultCard.classList.contains('hidden')) loadResult();
+    });
+  });
+
+  $('copy').addEventListener('click', function () {
+    var text = resultEl.value;
+    if (!text) return;
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text)
+        .then(function () { setStatus('已复制', 'ok'); })
+        .catch(function () { fallbackCopy(text); });
+    } else { fallbackCopy(text); }
+  });
+
+  function fallbackCopy(text) {
+    resultEl.removeAttribute('readonly');
+    resultEl.select();
+    resultEl.setSelectionRange(0, text.length);
+    try { document.execCommand('copy'); setStatus('已复制', 'ok'); }
+    catch (e) { setStatus('复制失败，请长按文字手动复制', 'err'); }
+    resultEl.setAttribute('readonly', 'readonly');
+  }
+
+  $('dl').addEventListener('click', function () {
+    if (!taskId) return;
+    window.location.href = '/api/download/' + taskId + '?format=' + fmt;
+  });
+
+  $('up').addEventListener('click', function () {
+    var f = $('file').files[0];
+    if (!f) { setStatus('请先选择文件', 'err'); return; }
+    var form = new FormData();
+    form.append('file', f);
+    form.append('title', '');
+    startTask('/api/upload', form, true);
+  });
+})();
+</script>
+</body>
+</html>
